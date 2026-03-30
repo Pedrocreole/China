@@ -1,0 +1,13 @@
+services:
+  - type: web
+    name: projeto_cameras
+    runtime: python
+    buildCommand: |
+      apt-get update
+      apt-get install -y libjpeg-dev zlib1g-dev libfreetype6-dev liblcms2-dev libopenjp2-7-dev libtiff-dev libwebp-dev
+      pip install --upgrade pip
+      pip install -r requirements.txt
+    startCommand: gunicorn app:app
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.12.5

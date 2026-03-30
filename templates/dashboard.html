@@ -1,0 +1,203 @@
+ <!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<title>Dashboard Câmeras</title>
+
+<style>
+body {
+  margin: 0;
+  font-family: Arial;
+  background: #0f172a;
+  color: white;
+}
+
+/* NAVBAR */
+nav {
+  background: #1e293b;
+  padding: 10px;
+  display: flex;
+  gap: 10px;
+  align-items: center;
+}
+
+input {
+  padding: 8px;
+  border-radius: 6px;
+  border: none;
+}
+
+button, a {
+  padding: 8px 10px;
+  border-radius: 6px;
+  border: none;
+  cursor: pointer;
+  text-decoration: none;
+  background: #22c55e;
+  color: white;
+  font-size: 14px;
+}
+
+/* GRID */
+.grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
+  gap: 12px;
+  padding: 12px;
+}
+
+/* CARD */
+.card {
+  background: #1e293b;
+  border-radius: 10px;
+  padding: 10px;
+}
+
+.card h3 {
+  margin: 0 0 10px 0;
+}
+
+/* BOTÕES */
+.actions {
+  display: flex;
+  gap: 6px;
+  margin-bottom: 8px;
+  flex-wrap: wrap;
+}
+
+/* VIDEO */
+video {
+  width: 100%;
+  background: black;
+  border-radius: 8px;
+}
+</style>
+</head>
+
+<body>
+
+<nav>
+  <a href="/">🏠 Dashboard</a>
+
+  <input id="camId" placeholder="Nome da câmera (ex: cam1)">
+
+  <button onclick="startCam()">📡 Criar câmera</button>
+</nav>
+
+<div class="grid" id="grid"></div>
+
+<script src="https://cdn.socket.io/4.0.0/socket.io.min.js"></script>
+
+<script>
+const socket = io();
+const grid = document.getElementById('grid');
+
+/* =========================
+   CRIAR CARD DE CAMERA
+========================= */
+function createCard(id) {
+
+  const div = document.createElement('div');
+  div.className = 'card';
+
+  div.innerHTML = `
+    <h3>📷 ${id}</h3>
+
+    <div class="actions">
+      <a href="/view/${id}" target="_blank">👁 Ver</a>
+      <a href="/broadcast/${id}" target="_blank">📡 Transmitir</a>
+      <a href="/qr/${id}" target="_blank">📲 QR Code</a>
+    </div>
+
+    <video id="v_${id}" autoplay playsinline></video>
+  `;
+
+  grid.appendChild(div);
+
+  startViewer(id);
+}
+
+/* =========================
+   INICIAR VISUALIZAÇÃO
+========================= */
+async function startViewer(camId){
+
+  let pc = new RTCPeerConnection({
+    iceServers: [
+      { urls: "stun:stun.l.google.com:19302" }
+    ]
+  });
+
+  socket.emit('join', { cam_id: camId });
+
+  pc.ontrack = (event) => {
+    document.getElementById('v_' + camId).srcObject = event.streams[0];
+  };
+
+  pc.onicecandidate = (event) => {
+    if (event.candidate) {
+      socket.emit('ice', {
+        cam_id: camId,
+        candidate: event.candidate
+      });
+    }
+  };
+
+  socket.on('offer', async (data) => {
+    if (data.cam_id !== camId) return;
+
+    await pc.setRemoteDescription(data.offer);
+
+    const answer = await pc.createAnswer();
+    await pc.setLocalDescription(answer);
+
+    socket.emit('answer', {
+      cam_id: camId,
+      answer: answer
+    });
+  });
+
+  const offer = await pc.createOffer();
+  await pc.setLocalDescription(offer);
+
+  socket.emit('offer', {
+    cam_id: camId,
+    offer: offer
+  });
+}
+
+/* =========================
+   CARREGAR CAMERAS SALVAS
+========================= */
+fetch('/cameras')
+  .then(res => res.json())
+  .then(cams => {
+    cams.forEach(createCard);
+  });
+
+/* =========================
+   ATUALIZAÇÃO EM TEMPO REAL
+========================= */
+socket.on('update-cameras', (cams) => {
+  grid.innerHTML = '';
+  cams.forEach(createCard);
+});
+
+/* =========================
+   CRIAR NOVA CAMERA
+========================= */
+function startCam() {
+
+  const id = document.getElementById('camId').value;
+
+  if (!id) {
+    alert("Digite um nome para a câmera");
+    return;
+  }
+
+  window.open('/broadcast/' + id, '_blank');
+}
+</script>
+
+</body>
+</html>

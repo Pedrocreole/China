@@ -1,0 +1,59 @@
+ <!DOCTYPE html>
+<html>
+<head>
+    <title>Broadcaster</title>
+</head>
+<body>
+<h2>Transmitindo câmera...</h2>
+<video id="video" autoplay playsinline></video>
+
+<script src="https://cdn.socket.io/4.0.0/socket.io.min.js"></script>
+<script>
+const socket = io();
+
+let peerConnections = {};
+const config = {
+    iceServers: [{ urls: "stun:stun.l.google.com:19302" }]
+};
+
+navigator.mediaDevices.getUserMedia({ video: true, audio: false })
+.then(stream => {
+    document.getElementById("video").srcObject = stream;
+
+    socket.emit("broadcaster");
+
+    socket.on("viewer", async (id) => {
+        const peer = new RTCPeerConnection(config);
+        peerConnections[id] = peer;
+
+        stream.getTracks().forEach(track => peer.addTrack(track, stream));
+
+        peer.onicecandidate = e => {
+            if (e.candidate) {
+                socket.emit("candidate", {
+                    to: id,
+                    candidate: e.candidate
+                });
+            }
+        };
+
+        const offer = await peer.createOffer();
+        await peer.setLocalDescription(offer);
+
+        socket.emit("offer", {
+            to: id,
+            sdp: peer.localDescription
+        });
+    });
+
+    socket.on("answer", async (data) => {
+        await peerConnections[data.from].setRemoteDescription(data.sdp);
+    });
+
+    socket.on("candidate", async (data) => {
+        await peerConnections[data.from].addIceCandidate(data.candidate);
+    });
+});
+</script>
+</body>
+</html>

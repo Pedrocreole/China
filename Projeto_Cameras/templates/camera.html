@@ -1,0 +1,343 @@
+ <!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Transmissor - Antigravity Stream</title>
+    <script src="https://cdn.socket.io/4.5.4/socket.io.min.js"></script>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@400;600&display=swap" rel="stylesheet">
+    <style>
+        :root {
+            --primary: #6366f1;
+            --danger: #ef4444;
+            --success: #10b981;
+            --bg: #000000;
+        }
+
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+            font-family: 'Outfit', sans-serif;
+            -webkit-tap-highlight-color: transparent;
+        }
+
+        body {
+            background: var(--bg);
+            color: white;
+            height: 100vh;
+            overflow: hidden;
+            display: flex;
+            flex-direction: column;
+        }
+
+        #video {
+            width: 100%;
+            height: 100%;
+            object-fit: cover;
+            position: absolute;
+            top: 0;
+            left: 0;
+            background: #111;
+        }
+
+        .overlay {
+            position: relative;
+            z-index: 10;
+            flex: 1;
+            display: flex;
+            flex-direction: column;
+            justify-content: space-between;
+            padding: 20px;
+            pointer-events: none;
+            background: linear-gradient(to bottom, rgba(0,0,0,0.4) 0%, transparent 20%, transparent 80%, rgba(0,0,0,0.6) 100%);
+        }
+
+        .top-bar {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+
+        .status-badge {
+            background: rgba(0, 0, 0, 0.6);
+            backdrop-filter: blur(8px);
+            padding: 8px 16px;
+            border-radius: 50px;
+            font-size: 0.9rem;
+            font-weight: 600;
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            border: 1px solid rgba(255, 255, 255, 0.1);
+        }
+
+        .dot {
+            width: 10px;
+            height: 10px;
+            border-radius: 50%;
+            background: #666;
+        }
+
+        .dot.active {
+            background: var(--danger);
+            animation: pulse 1.5s infinite;
+        }
+
+        .bottom-controls {
+            pointer-events: auto;
+            display: flex;
+            flex-direction: column;
+            gap: 20px;
+            align-items: center;
+        }
+
+        .stream-info {
+            background: rgba(0, 0, 0, 0.6);
+            backdrop-filter: blur(8px);
+            padding: 10px 20px;
+            border-radius: 12px;
+            font-size: 0.85rem;
+            color: #94a3b8;
+            text-align: center;
+            border: 1px solid rgba(255, 255, 255, 0.1);
+        }
+
+        .stream-id {
+            color: var(--primary);
+            font-weight: 700;
+            font-family: monospace;
+            display: block;
+            margin-top: 4px;
+            font-size: 1.1rem;
+        }
+
+        .main-btn {
+            width: 80px;
+            height: 80px;
+            border-radius: 50%;
+            border: 4px solid white;
+            background: transparent;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            cursor: pointer;
+            transition: all 0.3s;
+            position: relative;
+        }
+
+        .main-btn::after {
+            content: '';
+            width: 60px;
+            height: 60px;
+            border-radius: 50%;
+            background: var(--danger);
+            transition: all 0.3s;
+        }
+
+        .main-btn.streaming::after {
+            width: 30px;
+            height: 30px;
+            border-radius: 4px;
+        }
+
+        .main-btn:active {
+            transform: scale(0.9);
+        }
+
+        .circle-controls {
+            display: flex;
+            gap: 30px;
+            align-items: center;
+        }
+
+        .side-btn {
+            width: 50px;
+            height: 50px;
+            background: rgba(255, 255, 255, 0.2);
+            backdrop-filter: blur(8px);
+            border-radius: 50%;
+            border: none;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            color: white;
+            cursor: pointer;
+        }
+
+        @keyframes pulse {
+            0% { transform: scale(1); opacity: 1; }
+            50% { transform: scale(1.2); opacity: 0.7; }
+            100% { transform: scale(1); opacity: 1; }
+        }
+
+        #canvas-buffer {
+            display: none;
+        }
+    </style>
+</head>
+<body>
+    <video id="video" autoplay playsinline muted></video>
+    <canvas id="canvas-buffer"></canvas>
+
+    <div class="overlay">
+        <div class="top-bar">
+            <div class="status-badge">
+                <div class="dot" id="status-dot"></div>
+                <span id="status-text">Desconectado</span>
+            </div>
+            <div class="status-badge">
+                👁️ <span id="viewers-count">0</span>
+            </div>
+        </div>
+
+        <div class="bottom-controls">
+            <div class="stream-info" id="info-panel" style="display: none;">
+                ID DA TRANSMISSÃO
+                <span class="stream-id" id="display-id">----</span>
+            </div>
+
+            <div class="circle-controls">
+                <button class="side-btn" id="flip-btn">
+                    <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"></path><polyline points="3.27 6.96 12 12.01 20.73 6.96"></polyline><line x1="12" y1="22.08" x2="12" y2="12"></line></svg>
+                </button>
+
+                <button class="main-btn" id="toggle-btn"></button>
+
+                <button class="side-btn" id="sett-btn">
+                    <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"></circle><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"></path></svg>
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        const video = document.getElementById('video');
+        const canvas = document.getElementById('canvas-buffer');
+        const ctx = canvas.getContext('2d');
+        const toggleBtn = document.getElementById('toggle-btn');
+        const flipBtn = document.getElementById('flip-btn');
+        const statusDot = document.getElementById('status-dot');
+        const statusText = document.getElementById('status-text');
+        const viewersCount = document.getElementById('viewers-count');
+        const displayId = document.getElementById('display-id');
+        const infoPanel = document.getElementById('info-panel');
+
+        let socket = null;
+        let streamId = null;
+        let isStreaming = false;
+        let frameRate = 12; // 12 FPS is good balance
+        let captureInterval = null;
+        let facingMode = 'environment'; // Start with back camera
+
+        async function initCamera() {
+            if (window.stream) {
+                window.stream.getTracks().forEach(track => track.stop());
+            }
+
+            try {
+                const stream = await navigator.mediaDevices.getUserMedia({
+                    video: {
+                        facingMode: facingMode,
+                        width: { ideal: 1280 },
+                        height: { ideal: 720 }
+                    },
+                    audio: false
+                });
+                window.stream = stream;
+                video.srcObject = stream;
+                return true;
+            } catch (err) {
+                console.error("Erro ao acessar câmera:", err);
+                alert("Não foi possível acessar a câmera. Verifique as permissões.");
+                return false;
+            }
+        }
+
+        function connectSocket() {
+            socket = io();
+
+            socket.on('connect', () => {
+                statusText.textContent = "Conectado";
+                statusDot.style.background = "#666";
+            });
+
+            socket.on('registered', (data) => {
+                if (data.type === 'broadcaster') {
+                    streamId = data.stream_id;
+                    displayId.textContent = streamId;
+                    infoPanel.style.display = 'block';
+                    startCaptureLoop();
+                }
+            });
+
+            socket.on('viewer_count', (data) => {
+                viewersCount.textContent = data.count;
+            });
+
+            socket.on('disconnect', () => {
+                stopStreaming();
+                statusText.textContent = "Desconectado";
+                statusDot.style.background = "#666";
+            });
+        }
+
+        function startCaptureLoop() {
+            isStreaming = true;
+            toggleBtn.classList.add('streaming');
+            statusDot.classList.add('active');
+            statusText.textContent = "AO VIVO";
+
+            captureInterval = setInterval(() => {
+                if (!isStreaming) return;
+
+                // Set canvas size once
+                if (canvas.width !== video.videoWidth) {
+                    canvas.width = video.videoWidth;
+                    canvas.height = video.videoHeight;
+                }
+
+                ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+                const frame = canvas.toDataURL('image/jpeg', 0.5); // 0.5 quality for better speed/bandwidth
+
+                socket.emit('frame', {
+                    stream_id: streamId,
+                    data: frame
+                });
+            }, 1000 / frameRate);
+        }
+
+        function stopStreaming() {
+            isStreaming = false;
+            toggleBtn.classList.remove('streaming');
+            statusDot.classList.remove('active');
+            statusText.textContent = "Conectado";
+            clearInterval(captureInterval);
+
+            if (socket && streamId) {
+                // socket.emit('stop_stream', { stream_id: streamId });
+            }
+        }
+
+        toggleBtn.addEventListener('click', () => {
+            if (!isStreaming) {
+                if (!socket || !socket.connected) connectSocket();
+                socket.emit('register_broadcaster', {});
+            } else {
+                stopStreaming();
+            }
+        });
+
+        flipBtn.addEventListener('click', () => {
+            facingMode = facingMode === 'user' ? 'environment' : 'user';
+            initCamera();
+        });
+
+        // Start
+        initCamera();
+        connectSocket();
+    </script>
+</body>
+</html>
